@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Bingo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fbf7f0;--fg:#1d1b18;--mut:#6f685f;--card:#fff;--line:#e3dccf;--acc:#d6452b;--ok:#1f7a5a;--hot:#ffe08a;--onfg:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171513;--fg:#f2ede4;--mut:#a39a8d;--card:#221f1c;--line:#38332d;--acc:#ff7a5c;--ok:#4fc79a;--hot:#6b5514;--onfg:#1a1210;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171513;--fg:#f2ede4;--mut:#a39a8d;--card:#221f1c;--line:#38332d;--acc:#ff7a5c;--ok:#4fc79a;--hot:#6b5514;--onfg:#1a1210;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:14px;margin:22px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.muted{color:var(--mut)}
+.btn{font:inherit;font-weight:600;border:0;border-radius:12px;padding:14px 18px;background:var(--acc);color:var(--onfg);width:100%;cursor:pointer}
+.btn.alt{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn.sm{padding:8px 12px;font-size:14px;width:auto;margin-top:8px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.big{padding:20px;font-size:20px}
+input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);margin:12px 0}
+.hostbox{border:2px dashed var(--acc);border-radius:16px;padding:12px;margin-bottom:12px}
+.hl{font-size:12px;font-weight:800;color:var(--acc);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.bar{display:flex;gap:8px;margin-top:8px}
+.last{text-align:center;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin:12px 0}
+.last .n{font-size:64px;font-weight:800;line-height:1.1;color:var(--acc)}
+.last .l{font-size:13px;color:var(--mut)}
+.recent{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.recent span{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px 8px;font-size:14px}
+.banner{background:var(--ok);color:var(--onfg);border-radius:12px;padding:10px 14px;font-weight:700;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:12px 0}
+.hd{text-align:center;font-weight:800;color:var(--acc);font-size:20px}
+.cell{aspect-ratio:1;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit;font-size:22px;font-weight:700;cursor:pointer;padding:0}
+.cell.hot{background:var(--hot)}
+.cell.on,.cell.free{background:var(--acc);color:var(--onfg);border-color:var(--acc)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:6px}
+.tag{font-size:13px;font-weight:700;border-radius:8px;padding:2px 8px;background:var(--bg);color:var(--mut)}
+.tag.good{background:var(--ok);color:var(--onfg)}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:12px;display:none}
+</style>
+</head>
+<body>
+<main><div id="host"></div><div id="main"><p class="muted">Verbinden…</p></div></main>
+<div id="toast"></div>
+<script>
+(() => {
+const LET = 'BINGO';
+const h = (t, a = {}, ...k) => {
+  const e = document.createElement(t);
+  for (const [n, v] of Object.entries(a)) {
+    if (v == null || v === false) continue;
+    if (n === 'class') e.className = v; else if (n.startsWith('on')) e[n] = v; else e.setAttribute(n, v);
+  }
+  for (const x of k.flat()) if (x != null) e.append(x.nodeType ? x : document.createTextNode(String(x)));
+  return e;
+};
+const LINES = (() => { const L = []; for (let i = 0; i < 5; i++) { L.push([0,1,2,3,4].map(c => i*5+c)); L.push([0,1,2,3,4].map(r => r*5+i)); } L.push([0,6,12,18,24],[4,8,12,16,20]); return L; })();
+const hasLine = (card, set) => LINES.some(l => l.every(i => card[i] === 0 || set.has(card[i])));
+const letter = n => LET[Math.floor((n-1)/15)];
+const tag = n => n ? letter(n) + ' ' + n : '–';
+const $host = document.getElementById('host'), $main = document.getElementById('main');
+const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 4000); };
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }};
+
+const qs = new URLSearchParams(location.search);
+if (qs.get('host')) { store.set('bingoHost', qs.get('host')); history.replaceState(null, '', location.pathname); }
+const token = store.get('bingoHost') || '';
+const idKey = 'bingoId' + (token ? 'H' : ''), nameKey = 'bingoName' + (token ? 'H' : '');
+let id = store.get(idKey);
+if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''); store.set(idKey, id); }
+
+const post = (act, b = {}) => fetch('/api/bingo', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({act, id, token, ...b})})
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Mislukt'); poll(); return j; });
+const fail = e => toast(e.message);
+
+// Uitroepen: spraak moet door een tik worden ingeschakeld, anders blokkeert de browser het.
+const canSpeak = 'speechSynthesis' in window;
+let voice = null, speakOn = false;
+const pickVoice = () => { voice = speechSynthesis.getVoices().find(v => /^nl/i.test(v.lang)) || null; };
+if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text) {
+  if (!canSpeak || !speakOn) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'nl-NL'; if (voice) u.voice = voice; u.rate = 0.9;
+  speechSynthesis.resume();
+  speechSynthesis.speak(u);
+}
+
+let autoSec = 0, autoTimer = null;
+let data = null, prev = null, view = '', joining = false, confirmNew = false;
+
+function renderHost() {
+  if (!token || !data) { $host.replaceChildren(); return; }
+  const AUTO = [0, 10, 20, 30], nextAuto = AUTO[(AUTO.indexOf(autoSec) + 1) % AUTO.length];
+  $host.replaceChildren(h('div', {class: 'hostbox'},
+    h('div', {class: 'hl'}, 'Host'),
+    h('button', {class: 'btn big', disabled: data.drawn.length >= 75, onclick: () => post('draw').catch(fail)}, data.drawn.length >= 75 ? 'Alle getallen getrokken' : 'Trek volgend getal'),
+    h('div', {class: 'bar'},
+      h('button', {class: 'btn alt', onclick: () => { autoSec = nextAuto; clearInterval(autoTimer); if (autoSec) autoTimer = setInterval(() => post('draw').catch(() => {}), autoSec * 1000); renderHost(); }}, autoSec ? 'Automatisch: elke ' + autoSec + ' s' : 'Automatisch: uit'),
+      h('button', {class: 'btn alt', onclick: () => {
+        if (!confirmNew) { confirmNew = true; renderHost(); setTimeout(() => { confirmNew = false; renderHost(); }, 4000); return; }
+        confirmNew = false; autoSec = 0; clearInterval(autoTimer); post('new').catch(fail);
+      }}, confirmNew ? 'Zeker weten?' : 'Nieuw spel')),
+    h('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px'}, 'De server trekt de getallen willekeurig. Ook de host kan ze niet beïnvloeden. Automatisch trekken werkt alleen zolang dit scherm open staat.')));
+}
+
+function joinForm() {
+  const inp = h('input', {placeholder: 'Jouw naam', maxlength: '24', autocomplete: 'nickname'});
+  const go = () => {
+    const name = inp.value.trim(); if (!name) return;
+    store.set(nameKey, name);
+    post('join', {name}).catch(fail);
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  return h('div', {}, h('h1', {}, 'Doe mee met bingo'), h('p', {class: 'muted'}, 'Vul je naam in om aan te sluiten. Een account is niet nodig.'), inp, h('button', {class: 'btn', onclick: go}, 'Meedoen'));
+}
+
+function renderMain() {
+  if (!data) return;
+  const me = data.me;
+  if (!me) {
+    const nm = store.get(nameKey);
+    if (nm) {
+      if (view !== 'rejoin') { view = 'rejoin'; $main.replaceChildren(h('p', {class: 'muted'}, 'Opnieuw aanmelden…')); }
+      if (!joining) { joining = true; post('join', {name: nm}).catch(fail).finally(() => { joining = false; }); }
+    } else if (view !== 'join') { view = 'join'; $main.replaceChildren(joinForm()); }
+    return;
+  }
+  view = 'play';
+  const ds = new Set(data.drawn), ms = new Set(me.marks);
+  const rec = data.drawn.slice(0, -1).slice(-5).reverse();
+  const root = h('div', {}, h('h1', {}, me.name + (token ? ' (host)' : '')));
+  const winners = data.players.filter(p => p.claimed).sort((a, b) => a.claimed - b.claimed);
+  if (winners.length) root.append(h('div', {class: 'banner'}, '🎉 Bingo: ' + winners.map(w => w.name).join(', ')));
+  const lastBox = h('div', {class: 'last'},
+    h('div', {class: 'l'}, data.drawn.length ? data.drawn.length + ' van 75 getrokken' : 'Wachten op het eerste getal'),
+    h('div', {class: 'n'}, tag(data.last)),
+    h('div', {class: 'recent'}, rec.map(n => h('span', {}, tag(n)))));
+  if (canSpeak) lastBox.append(h('button', {class: 'btn alt sm', onclick: () => { speakOn = !speakOn; if (speakOn) say('Uitroepen staat aan'); else speechSynthesis.cancel(); renderMain(); }}, speakOn ? '🔊 Uitroepen aan' : '🔈 Uitroepen uit'));
+  root.append(lastBox);
+  const grid = h('div', {class: 'grid'});
+  for (const l of LET) grid.append(h('div', {class: 'hd'}, l));
+  me.card.forEach(n => {
+    const cls = 'cell' + (n === 0 ? ' free' : ms.has(n) ? ' on' : ds.has(n) ? ' hot' : '');
+    grid.append(h('button', {class: cls, onclick: () => { if (n !== 0 && ds.has(n)) post('mark', {n}).catch(fail); }}, n === 0 ? '★' : n));
+  });
+  root.append(grid);
+  if (me.claimed) {
+    root.append(h('p', {class: 'muted'}, 'Je hebt bingo geroepen!'), h('button', {class: 'btn alt', onclick: () => post('claim', {on: false}).catch(fail)}, 'Toch niet'));
+  } else {
+    root.append(h('button', {class: 'btn big', disabled: !hasLine(me.card, ms), onclick: () => post('claim', {on: true}).catch(fail)}, 'BINGO!'),
+      h('p', {class: 'muted'}, 'Geel = getrokken. Tik erop om te markeren. Maak een rij, kolom of diagonaal vol.'));
+  }
+  const ps = [...data.players].sort((a, b) => a.name.localeCompare(b.name));
+  root.append(h('h2', {}, 'Spelers (' + ps.length + ')'), ps.map(p => h('div', {class: 'row'}, h('span', {}, p.name),
+    h('span', {class: 'tag' + (p.claimed ? ' good' : '')}, p.claimed ? 'BINGO' : 'nog ' + p.need))));
+  $main.replaceChildren(root);
+}
+
+function onData(d) {
+  if (prev && d.round === prev.round && d.last && d.last !== prev.last) say(letter(d.last) + ', ' + d.last);
+  prev = {last: d.last, round: d.round};
+  data = d; renderHost(); renderMain();
+}
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  try {
+    const r = await fetch('/api/bingo?id=' + id + '&token=' + encodeURIComponent(token), {cache: 'no-store'});
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Mislukt');
+    onData(d);
+  } catch (e) { if (!data) $main.replaceChildren(h('p', {class: 'muted'}, 'Verbinden… ' + e.message)); }
+  finally { polling = false; }
+}
+poll(); setInterval(poll, 3000);
+})();
+</script>
+</body>
+</html>
